@@ -95,7 +95,17 @@ dsh-pet 的动画素材是 VP9-alpha WebM。WebKit 能解码 VP9 但丢弃 alpha
 
 真实 WKWebView（macOS 13.7.8）复验 DSH 0.2.2-rc.5：账号菜单从视口角落修正到触发器上方并右对齐，工作区选择修正到触发器下方，模型选择右对齐触发器并保持 8px 间距；视图选项、更多菜单同样正确。合成页面覆盖上下/左右翻转、窗口兜底、`anchor-size()` 背景层和子菜单左右翻转。自动测试验证原生支持时跳过、内联属性保留、声明与 `@position-try` 解析、自定义属性回退、对齐以及 `safe` 溢出处理。
 
-边界：rc.5 的锚点规则只使用 `position-area: none`，本兼容层没有实现 `position-area` 的网格区域语义；只处理 DSH 使用的 `position: fixed` 浮动层，不改动绝对定位元素（其包含块是祖先元素）。不处理影子 DOM、构造样式表（`adoptedStyleSheets`）或需要百分比 anchor 侧边的规则，`@supports` 条件只做基础求值。样式表必须同源可读取（本机 DSH 服务满足）。macOS 11/12 未实机复验，原生 macOS 26 路径未改动。
+边界：只处理 DSH 使用的 `position: fixed` 浮动层，不改动绝对定位元素（其包含块是祖先元素）。不处理影子 DOM、构造样式表（`adoptedStyleSheets`）或需要百分比 anchor 侧边的规则，`@supports` 条件只做基础求值。样式表必须同源可读取（本机 DSH 服务满足）。macOS 11/12 未实机复验，原生 macOS 26 路径未改动。
+
+2026-12-01 在 macOS 13.7.8（WebKit 16.6）复现：DSH `0.2.3-alpha.3` 的侧边栏紧凑悬停卡片（`HoverCard` 的 `.compact`）改用 CSS `position-area`（`inline-end span-block-end`）、`position-try-fallbacks` 翻转策略（`flip-inline`、`--dsh-hover-card-low flip-inline` 等）以及 `inset: 0 8px 8px`，并通过 React 内联样式设置 `positionAnchor` / `anchorName`。由于旧版兼容脚本仅识别 `anchor()` 与 CSS 中的 `position-anchor` 且未实现 `position-area` 网格区域和 `inset` 简写展开，WebKit 16.6 忽略 `position-area` 后将 `position: fixed; inset: 0 8px 8px;` 直接相对于视口生效，导致悬停弹窗贴在窗口左上角并撑满整个窗口高度。
+
+`anchor-positioning.js` 已扩展支持：
+- 追踪 React 内联写入的 `position-anchor` 目标与声明 `position-area` / `position-try-fallbacks` 的规则；
+- 展开 `inset`（含逻辑 inset）与 `place-self` 简写声明，覆盖悬停卡片及各 `@position-try --dsh-*-viewport` 兜底规则；
+- 实现 `position-area` 3×3 网格区域定位、区域内 inset 裁剪与默认贴锚对齐；
+- 支持 `flip-inline`、`flip-block`、`flip-start` 及 `--rule flip-*` 组合回退策略，并以微任务调度首帧定位避免高度闪烁。
+
+`WebKitAnchorPositioningTests` 已在 `JSContext` 与本机 macOS 13.7.8 真实 `WKWebView` 中覆盖紧凑 `HoverCard` 的右侧定位、底部 `--dsh-hover-card-low`、右侧边界 `flip-inline` 及窄视口上下回退。
 
 ### `URL.canParse` 缺失导致助手正文槽位全局退位
 

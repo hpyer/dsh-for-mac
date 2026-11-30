@@ -31,6 +31,7 @@
   const STYLE_STORE = new WeakMap();
   const STYLE_OWNERS = new WeakMap();
   const INLINE_ANCHORS = new Map();
+  const INLINE_TARGETS = new Set();
   const OWNED_ANCHORS = new WeakMap();
   const APPLIED = new WeakMap();
   const SHEET_ORDER = new Map();
@@ -127,11 +128,22 @@
     if (!text) {
       map.delete(property);
       if (property === 'anchor-name') registerAnchorNames(ownerOf(declaration), '');
+      else if (property === 'position-anchor') {
+        const owner = ownerOf(declaration);
+        if (owner) INLINE_TARGETS.delete(owner);
+        scheduleRefresh();
+      }
       return;
     }
     map.set(property, text);
     if (property === 'anchor-name') registerAnchorNames(ownerOf(declaration), text);
-    else if (property === 'position-anchor') scheduleRefresh();
+    else if (property === 'position-anchor') {
+      const owner = ownerOf(declaration);
+      if (owner) INLINE_TARGETS.add(owner);
+      scheduleRefresh();
+    } else if (property === 'position-area') {
+      scheduleRefresh();
+    }
   }
 
   function defineMethod(target, name, value) {
@@ -166,7 +178,13 @@
       const previous = map && map.has(name) ? map.get(name) : '';
       if (map) map.delete(name);
       if (name === 'anchor-name') registerAnchorNames(ownerOf(this), '');
-      else if (name === 'position-anchor') scheduleRefresh();
+      else if (name === 'position-anchor') {
+        const owner = ownerOf(this);
+        if (owner) INLINE_TARGETS.delete(owner);
+        scheduleRefresh();
+      } else if (name === 'position-area') {
+        scheduleRefresh();
+      }
       return previous;
     }
     return nativeRemoveProperty.call(this, property);
@@ -218,7 +236,7 @@
 
   function adoptStyleAttribute(element) {
     const text = element.getAttribute && element.getAttribute('style');
-    if (!text || !/anchor|position-try/i.test(text)) return;
+    if (!text || !/anchor|position-try|position-area/i.test(text)) return;
     const declaration = element.style;
     for (const { property, value } of parseDeclarations(text)) {
       if (WATCHED.has(property) && !declaration.getPropertyValue(property)) {
@@ -228,6 +246,106 @@
   }
 
   // ------------------------------------------------------------- css parser
+
+  function splitWhitespaceTopLevel(text) {
+    const tokens = [];
+    let start = -1;
+    let depth = 0;
+    let quote = null;
+    for (let index = 0; index < text.length; index += 1) {
+      const ch = text[index];
+      if (quote) {
+        if (ch === '\\') index += 1;
+        else if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        if (start < 0) start = index;
+        quote = ch;
+        continue;
+      }
+      if (ch === '(') {
+        if (start < 0) start = index;
+        depth += 1;
+        continue;
+      }
+      if (ch === ')') {
+        depth = Math.max(0, depth - 1);
+        continue;
+      }
+      if (depth === 0 && /\s/.test(ch)) {
+        if (start >= 0) {
+          tokens.push(text.slice(start, index));
+          start = -1;
+        }
+        continue;
+      }
+      if (start < 0) start = index;
+    }
+    if (start >= 0) tokens.push(text.slice(start));
+    return tokens;
+  }
+
+  function pushExpandedDeclaration(declarations, property, value, important) {
+    if (property === 'inset') {
+      const parts = splitWhitespaceTopLevel(value);
+      if (parts.length >= 1 && parts.length <= 4) {
+        const top = parts[0];
+        const right = parts.length >= 2 ? parts[1] : parts[0];
+        const bottom = parts.length >= 3 ? parts[2] : parts[0];
+        const left = parts.length === 4 ? parts[3] : right;
+        declarations.push({ property: 'top', value: top, important });
+        declarations.push({ property: 'right', value: right, important });
+        declarations.push({ property: 'bottom', value: bottom, important });
+        declarations.push({ property: 'left', value: left, important });
+        return;
+      }
+    } else if (property === 'inset-block') {
+      const parts = splitWhitespaceTopLevel(value);
+      if (parts.length === 1 || parts.length === 2) {
+        declarations.push({ property: 'top', value: parts[0], important });
+        declarations.push({ property: 'bottom', value: parts[parts.length - 1], important });
+        return;
+      }
+    } else if (property === 'inset-inline') {
+      const parts = splitWhitespaceTopLevel(value);
+      if (parts.length === 1 || parts.length === 2) {
+        declarations.push({ property: 'left', value: parts[0], important });
+        declarations.push({ property: 'right', value: parts[parts.length - 1], important });
+        return;
+      }
+    } else if (property === 'inset-block-start') {
+      declarations.push({ property: 'top', value, important });
+      return;
+    } else if (property === 'inset-block-end') {
+      declarations.push({ property: 'bottom', value, important });
+      return;
+    } else if (property === 'inset-inline-start') {
+      declarations.push({ property: 'left', value, important });
+      return;
+    } else if (property === 'inset-inline-end') {
+      declarations.push({ property: 'right', value, important });
+      return;
+    } else if (property === 'place-self') {
+      const parts = splitWhitespaceTopLevel(value);
+      const items = [];
+      for (let i = 0; i < parts.length; i += 1) {
+        const lower = parts[i].toLowerCase();
+        if ((lower === 'safe' || lower === 'unsafe') && i + 1 < parts.length) {
+          items.push(parts[i] + ' ' + parts[i + 1]);
+          i += 1;
+        } else {
+          items.push(parts[i]);
+        }
+      }
+      if (items.length === 1 || items.length === 2) {
+        declarations.push({ property: 'align-self', value: items[0], important });
+        declarations.push({ property: 'justify-self', value: items[items.length - 1], important });
+        return;
+      }
+    }
+    declarations.push({ property, value, important });
+  }
 
   function parseDeclarations(text) {
     const declarations = [];
@@ -271,7 +389,7 @@
           important = true;
           value = value.replace(/!\s*important\s*$/i, '').trim();
         }
-        if (property) declarations.push({ property, value, important });
+        if (property) pushExpandedDeclaration(declarations, property, value, important);
       }
     }
     return declarations;
@@ -430,7 +548,7 @@
     for (const node of document.querySelectorAll('style, link[rel~="stylesheet"]')) {
       if (node.tagName === 'STYLE') {
         const text = node.textContent || '';
-        if (text && /anchor|position-try/i.test(text)) parseSheetText(node, text);
+        if (text && /anchor|position-try|position-area/i.test(text)) parseSheetText(node, text);
       } else if (node.tagName === 'LINK') {
         const href = node.href;
         if (!href || SHEET_ORDER.has(href)) continue;
@@ -657,16 +775,212 @@
     return attribute || null;
   }
 
-  function fallbackNames(element, declarations) {
+  const POSITION_AREA_KEYWORDS = {
+    left: { axis: 'h', pos: 'start' },
+    'x-start': { axis: 'h', pos: 'start' },
+    'inline-start': { axis: 'h', pos: 'start' },
+    'self-inline-start': { axis: 'h', pos: 'start' },
+    'x-self-start': { axis: 'h', pos: 'start' },
+    right: { axis: 'h', pos: 'end' },
+    'x-end': { axis: 'h', pos: 'end' },
+    'inline-end': { axis: 'h', pos: 'end' },
+    'self-inline-end': { axis: 'h', pos: 'end' },
+    'x-self-end': { axis: 'h', pos: 'end' },
+    'span-left': { axis: 'h', pos: 'span-start' },
+    'span-x-start': { axis: 'h', pos: 'span-start' },
+    'span-inline-start': { axis: 'h', pos: 'span-start' },
+    'span-self-inline-start': { axis: 'h', pos: 'span-start' },
+    'span-x-self-start': { axis: 'h', pos: 'span-start' },
+    'span-right': { axis: 'h', pos: 'span-end' },
+    'span-x-end': { axis: 'h', pos: 'span-end' },
+    'span-inline-end': { axis: 'h', pos: 'span-end' },
+    'span-self-inline-end': { axis: 'h', pos: 'span-end' },
+    'span-x-self-end': { axis: 'h', pos: 'span-end' },
+    top: { axis: 'v', pos: 'start' },
+    'y-start': { axis: 'v', pos: 'start' },
+    'block-start': { axis: 'v', pos: 'start' },
+    'self-block-start': { axis: 'v', pos: 'start' },
+    'y-self-start': { axis: 'v', pos: 'start' },
+    bottom: { axis: 'v', pos: 'end' },
+    'y-end': { axis: 'v', pos: 'end' },
+    'block-end': { axis: 'v', pos: 'end' },
+    'self-block-end': { axis: 'v', pos: 'end' },
+    'y-self-end': { axis: 'v', pos: 'end' },
+    'span-top': { axis: 'v', pos: 'span-start' },
+    'span-y-start': { axis: 'v', pos: 'span-start' },
+    'span-block-start': { axis: 'v', pos: 'span-start' },
+    'span-self-block-start': { axis: 'v', pos: 'span-start' },
+    'span-y-self-start': { axis: 'v', pos: 'span-start' },
+    'span-bottom': { axis: 'v', pos: 'span-end' },
+    'span-y-end': { axis: 'v', pos: 'span-end' },
+    'span-block-end': { axis: 'v', pos: 'span-end' },
+    'span-self-block-end': { axis: 'v', pos: 'span-end' },
+    'span-y-self-end': { axis: 'v', pos: 'span-end' },
+    start: { axis: 'any', pos: 'start' },
+    'self-start': { axis: 'any', pos: 'start' },
+    end: { axis: 'any', pos: 'end' },
+    'self-end': { axis: 'any', pos: 'end' },
+    center: { axis: 'any', pos: 'center' },
+    'span-start': { axis: 'any', pos: 'span-start' },
+    'span-self-start': { axis: 'any', pos: 'span-start' },
+    'span-end': { axis: 'any', pos: 'span-end' },
+    'span-self-end': { axis: 'any', pos: 'span-end' },
+    'span-all': { axis: 'any', pos: 'span-all' },
+  };
+
+  function parsePositionArea(raw) {
+    const text = String(raw || '').trim().toLowerCase();
+    if (!text || text === 'none') return null;
+    const tokens = text.split(/\s+/);
+    if (tokens.length === 0 || tokens.length > 2) return null;
+    const mapped = tokens.map((token) => POSITION_AREA_KEYWORDS[token] || null);
+    if (mapped.some((item) => !item)) return null;
+    if (mapped.length === 1) {
+      const only = mapped[0];
+      if (only.axis === 'h') return { h: only.pos, v: 'span-all' };
+      if (only.axis === 'v') return { h: 'span-all', v: only.pos };
+      return { h: only.pos, v: only.pos };
+    }
+    const [first, second] = mapped;
+    if (first.axis === 'h' && second.axis !== 'h') return { h: first.pos, v: second.pos };
+    if (second.axis === 'h' && first.axis !== 'h') return { h: second.pos, v: first.pos };
+    if (first.axis === 'v' && second.axis !== 'v') return { h: second.pos, v: first.pos };
+    if (second.axis === 'v' && first.axis !== 'v') return { h: first.pos, v: second.pos };
+    if (first.axis === 'any' && second.axis === 'any') return { v: first.pos, h: second.pos };
+    return null;
+  }
+
+  function serializePositionArea(area) {
+    if (!area) return 'none';
+    const vToken = area.v === 'start' ? 'block-start'
+      : area.v === 'end' ? 'block-end'
+      : area.v === 'span-start' ? 'span-block-start'
+      : area.v === 'span-end' ? 'span-block-end'
+      : area.v;
+    const hToken = area.h === 'start' ? 'inline-start'
+      : area.h === 'end' ? 'inline-end'
+      : area.h === 'span-start' ? 'span-inline-start'
+      : area.h === 'span-end' ? 'span-inline-end'
+      : area.h;
+    return vToken + ' ' + hToken;
+  }
+
+  function positionAreaTrack(pos, aStart, aEnd, extent) {
+    if (pos === 'start') return { start: 0, end: aStart, defaultAlign: 'end' };
+    if (pos === 'end') return { start: aEnd, end: extent, defaultAlign: 'start' };
+    if (pos === 'center') return { start: aStart, end: aEnd, defaultAlign: 'center' };
+    if (pos === 'span-start') return { start: 0, end: aEnd, defaultAlign: 'end' };
+    if (pos === 'span-end') return { start: aStart, end: extent, defaultAlign: 'start' };
+    return { start: 0, end: extent, defaultAlign: 'center' };
+  }
+
+  const FLIP_TACTICS = new Set(['flip-inline', 'flip-block', 'flip-start']);
+
+  function fallbackSpecs(element, declarations) {
     const declaration = declarations.get('position-try-fallbacks') || declarations.get('position-try');
     if (!declaration) return [];
     const value = resolveVars(declaration.value, element);
-    const names = [];
+    const specs = [];
     for (const part of value.split(',')) {
-      const name = part.trim();
-      if (name.startsWith('--') && STATE.tryRules.has(name)) names.push(name);
+      const tokens = part.trim().split(/\s+/).filter(Boolean);
+      if (!tokens.length) continue;
+      let tryName = null;
+      const tactics = [];
+      let valid = true;
+      for (const token of tokens) {
+        if (token.startsWith('--')) {
+          if (tryName || !STATE.tryRules.has(token)) { valid = false; break; }
+          tryName = token;
+        } else if (FLIP_TACTICS.has(token.toLowerCase())) {
+          tactics.push(token.toLowerCase());
+        } else {
+          valid = false;
+          break;
+        }
+      }
+      if (valid && (tryName || tactics.length > 0)) specs.push({ tryName, tactics });
     }
-    return names;
+    return specs;
+  }
+
+  function flipAnchorKeyword(value, map) {
+    return String(value).replace(/anchor\(\s*([a-z-]+)(\s*(?:,\s*[^)]*)?)\)/gi, (_, side, rest) => {
+      const key = side.toLowerCase();
+      return 'anchor(' + (map[key] || side) + rest + ')';
+    });
+  }
+
+  function flipAlignmentKeyword(value) {
+    const tokens = String(value || '').trim().split(/\s+/).map((token) => {
+      const lower = token.toLowerCase();
+      if (lower === 'start') return 'end';
+      if (lower === 'end') return 'start';
+      if (lower === 'self-start') return 'self-end';
+      if (lower === 'self-end') return 'self-start';
+      if (lower === 'flex-start') return 'flex-end';
+      if (lower === 'flex-end') return 'flex-start';
+      return token;
+    });
+    return tokens.join(' ');
+  }
+
+  function flipTrackPos(pos) {
+    if (pos === 'start') return 'end';
+    if (pos === 'end') return 'start';
+    if (pos === 'span-start') return 'span-end';
+    if (pos === 'span-end') return 'span-start';
+    return pos;
+  }
+
+  function cloneDeclarationWith(declaration, property, value) {
+    return { property, value, important: declaration.important };
+  }
+
+  function swapDeclarations(map, a, b, transformA, transformB) {
+    const declA = map.get(a);
+    const declB = map.get(b);
+    if (declA) map.set(b, cloneDeclarationWith(declA, b, transformA ? transformA(declA.value) : declA.value));
+    else map.delete(b);
+    if (declB) map.set(a, cloneDeclarationWith(declB, a, transformB ? transformB(declB.value) : declB.value));
+    else map.delete(a);
+  }
+
+  function applyFlipTactics(declarations, tactics) {
+    const result = new Map(declarations);
+    for (const tactic of tactics) {
+      if (tactic === 'flip-inline') {
+        const hMap = { left: 'right', right: 'left', start: 'end', end: 'start', 'self-start': 'self-end', 'self-end': 'self-start' };
+        swapDeclarations(result, 'left', 'right', (v) => flipAnchorKeyword(v, hMap), (v) => flipAnchorKeyword(v, hMap));
+        const areaDecl = result.get('position-area');
+        if (areaDecl) {
+          const area = parsePositionArea(areaDecl.value);
+          if (area) result.set('position-area', cloneDeclarationWith(areaDecl, 'position-area', serializePositionArea({ h: flipTrackPos(area.h), v: area.v })));
+        }
+        const justify = result.get('justify-self');
+        if (justify) result.set('justify-self', cloneDeclarationWith(justify, 'justify-self', flipAlignmentKeyword(justify.value)));
+      } else if (tactic === 'flip-block') {
+        const vMap = { top: 'bottom', bottom: 'top', start: 'end', end: 'start', 'self-start': 'self-end', 'self-end': 'self-start' };
+        swapDeclarations(result, 'top', 'bottom', (v) => flipAnchorKeyword(v, vMap), (v) => flipAnchorKeyword(v, vMap));
+        const areaDecl = result.get('position-area');
+        if (areaDecl) {
+          const area = parsePositionArea(areaDecl.value);
+          if (area) result.set('position-area', cloneDeclarationWith(areaDecl, 'position-area', serializePositionArea({ h: area.h, v: flipTrackPos(area.v) })));
+        }
+        const align = result.get('align-self');
+        if (align) result.set('align-self', cloneDeclarationWith(align, 'align-self', flipAlignmentKeyword(align.value)));
+      } else if (tactic === 'flip-start') {
+        const sMap = { top: 'left', left: 'top', bottom: 'right', right: 'bottom' };
+        swapDeclarations(result, 'top', 'left', (v) => flipAnchorKeyword(v, sMap), (v) => flipAnchorKeyword(v, sMap));
+        swapDeclarations(result, 'bottom', 'right', (v) => flipAnchorKeyword(v, sMap), (v) => flipAnchorKeyword(v, sMap));
+        const areaDecl = result.get('position-area');
+        if (areaDecl) {
+          const area = parsePositionArea(areaDecl.value);
+          if (area) result.set('position-area', cloneDeclarationWith(areaDecl, 'position-area', serializePositionArea({ h: area.v, v: area.h })));
+        }
+        swapDeclarations(result, 'align-self', 'justify-self');
+      }
+    }
+    return result;
   }
 
   // --------------------------------------------------------------- geometry
@@ -797,12 +1111,20 @@
     return 0;
   }
 
+  function resolveDeclaredInset(element, property, declarations, anchorRect, viewport) {
+    const declaration = declarations.get(property);
+    if (!declaration) return 0;
+    const resolved = resolveInset(element, property, declarations, anchorRect, viewport);
+    return typeof resolved === 'number' ? resolved : 0;
+  }
+
   function computeCandidate(element, declarations, anchorRect) {
     const viewport = viewportSize();
     const resolved = new Map();
-    for (const property of ['top', 'right', 'bottom', 'left']) {
-      resolved.set(property, resolveInset(element, property, declarations, anchorRect, viewport));
-    }
+    const areaDecl = declarations.get('position-area');
+    const areaRaw = areaDecl ? resolveVars(areaDecl.value, element) : inlineValue(element, 'position-area');
+    const area = areaRaw ? parsePositionArea(areaRaw) : null;
+
     for (const property of ['width', 'height', 'min-width']) {
       const declaration = declarations.get(property);
       // Let ordinary CSS sizing (max-content, fit-content, fixed lengths) do
@@ -815,6 +1137,42 @@
     const natural = measureNatural(element);
     const width = typeof resolved.get('width') === 'number' ? resolved.get('width') : natural.width;
     const height = typeof resolved.get('height') === 'number' ? resolved.get('height') : natural.height;
+
+    if (area) {
+      const aLeft = Math.max(0, Math.min(viewport.width, anchorRect.left));
+      const aRight = Math.max(aLeft, Math.min(viewport.width, anchorRect.right));
+      const aTop = Math.max(0, Math.min(viewport.height, anchorRect.top));
+      const aBottom = Math.max(aTop, Math.min(viewport.height, anchorRect.bottom));
+      const hTrack = positionAreaTrack(area.h, aLeft, aRight, viewport.width);
+      const vTrack = positionAreaTrack(area.v, aTop, aBottom, viewport.height);
+      const leftInset = resolveDeclaredInset(element, 'left', declarations, anchorRect, viewport);
+      const rightInset = resolveDeclaredInset(element, 'right', declarations, anchorRect, viewport);
+      const topInset = resolveDeclaredInset(element, 'top', declarations, anchorRect, viewport);
+      const bottomInset = resolveDeclaredInset(element, 'bottom', declarations, anchorRect, viewport);
+      const imcbLeft = hTrack.start + leftInset;
+      const imcbRight = hTrack.end - rightInset;
+      const imcbTop = vTrack.start + topInset;
+      const imcbBottom = vTrack.end - bottomInset;
+      const justify = declarations.has('justify-self')
+        ? parseAlignment(resolveVars(declarations.get('justify-self').value, element))
+        : { alignment: hTrack.defaultAlign, safe: false };
+      const align = declarations.has('align-self')
+        ? parseAlignment(resolveVars(declarations.get('align-self').value, element))
+        : { alignment: vTrack.defaultAlign, safe: false };
+      const x = computeAxis(imcbLeft, viewport.width - imcbRight, width, viewport.width, justify.alignment, justify.safe);
+      const y = computeAxis(imcbTop, viewport.height - imcbBottom, height, viewport.height, align.alignment, align.safe);
+      const fits = imcbRight - imcbLeft + 0.5 >= width
+        && imcbBottom - imcbTop + 0.5 >= height
+        && x >= imcbLeft - 0.5 && x + width <= imcbRight + 0.5
+        && y >= imcbTop - 0.5 && y + height <= imcbBottom + 0.5
+        && x >= -0.5 && y >= -0.5
+        && x + width <= viewport.width + 0.5 && y + height <= viewport.height + 0.5;
+      return { x, y, width, height, fits };
+    }
+
+    for (const property of ['top', 'right', 'bottom', 'left']) {
+      resolved.set(property, resolveInset(element, property, declarations, anchorRect, viewport));
+    }
     const justifyValue = declarations.has('justify-self')
       ? resolveVars(declarations.get('justify-self').value, element)
       : getComputedStyle(element).justifySelf;
@@ -845,17 +1203,26 @@
     // alone: their containing block is an ancestor and needs different math.
     if (getComputedStyle(element).position !== 'fixed') return false;
     const associations = declarationsFor(element);
+    const inlineArea = inlineValue(element, 'position-area');
+    if (inlineArea && !associations.get('position-area')?.important) {
+      associations.set('position-area', { property: 'position-area', value: inlineArea, important: false });
+    }
     const name = anchorNameFor(element, associations);
     if (!name) { clearApplied(element); return false; }
     const anchor = anchorElementsForName(name);
     if (!anchor) return false;
     const anchorRect = rectOf(anchor);
-    const names = fallbackNames(element, associations);
+    const specs = fallbackSpecs(element, associations);
     const candidates = [associations];
-    for (const fallback of names) {
-      const declarations = new Map(associations);
-      for (const declaration of STATE.tryRules.get(fallback)) declarations.set(declaration.property, declaration);
-      candidates.push(declarations);
+    for (const spec of specs) {
+      let candidate = new Map(associations);
+      if (spec.tryName) {
+        for (const declaration of STATE.tryRules.get(spec.tryName)) {
+          candidate.set(declaration.property, declaration);
+        }
+      }
+      if (spec.tactics.length) candidate = applyFlipTactics(candidate, spec.tactics);
+      candidates.push(candidate);
     }
     let chosen = null;
     for (const candidate of candidates) {
@@ -874,7 +1241,11 @@
     const selectors = new Set();
     for (const rule of STATE.rules) {
       if (rule.declarations.some(({ property, value }) =>
-        property === 'position-anchor' || (SIZED_PROPERTIES.has(property) && /anchor\s*\(/i.test(value)))) {
+        property === 'position-anchor'
+        || (property === 'position-area' && value.trim().toLowerCase() !== 'none')
+        || property === 'position-try'
+        || property === 'position-try-fallbacks'
+        || (SIZED_PROPERTIES.has(property) && /anchor\s*\(/i.test(value)))) {
         selectors.add(rule.selector);
       }
     }
@@ -884,7 +1255,7 @@
   function discover() {
     if (!document.body) return;
     const selectors = targetSelectors();
-    if (!selectors.length) return;
+    if (!selectors.length && INLINE_TARGETS.size === 0 && STATE.targets.size === 0) return;
     const seen = new Set();
     let elements = [];
     for (const selector of selectors) {
@@ -895,6 +1266,15 @@
         seen.add(element);
         STATE.targets.add(element);
       }
+    }
+    for (const element of Array.from(INLINE_TARGETS)) {
+      if (!element.isConnected) {
+        INLINE_TARGETS.delete(element);
+        continue;
+      }
+      adoptStyleAttribute(element);
+      seen.add(element);
+      STATE.targets.add(element);
     }
     for (const element of Array.from(STATE.targets)) {
       if (seen.has(element) && element.isConnected) continue;
@@ -949,9 +1329,14 @@
   function scheduleRefresh() {
     if (STATE.scheduled || !STATE.bootstrapped) return;
     STATE.scheduled = true;
-    // setTimeout rather than requestAnimationFrame: rAF is paused while the
-    // WebView is occluded, which would also leave the menu unpositioned.
-    window.setTimeout(refresh, 0);
+    // Position portaled overlays before paint whenever Promise microtasks are
+    // available (avoiding a 1-frame flash at full inset height), while still
+    // running without requestAnimationFrame when occluded.
+    if (typeof Promise === 'function') {
+      Promise.resolve().then(refresh);
+    } else {
+      window.setTimeout(refresh, 0);
+    }
   }
 
   function scheduleRetry() {
@@ -981,6 +1366,10 @@
     STATE.styleObserver = new MutationObserver((mutations) => {
       let styles = false;
       for (const mutation of mutations) {
+        if (mutation.target && mutation.target.tagName === 'STYLE') {
+          styles = true;
+          break;
+        }
         for (const node of mutation.addedNodes) {
           if (node.nodeType !== 1) continue;
           if (node.tagName === 'STYLE' || (node.tagName === 'LINK' && /stylesheet/i.test(node.getAttribute('rel') || ''))) styles = true;
@@ -1040,6 +1429,8 @@
     enabled: true,
     parseStylesheet,
     parseDeclarations,
+    parsePositionArea,
+    applyFlipTactics,
     resolveVars,
     computeAxis,
     parseAlignment,
