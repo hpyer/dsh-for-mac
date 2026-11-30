@@ -2,6 +2,15 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式。
 
+## [0.4.14] - 2026-12-01
+
+- 最低兼容 DSH 版本：`0.1.6`。
+
+### 修复
+
+- 修复 macOS 13（WebKit 16.6）下会话助手回复空白无输出的问题：DSH 0.2.2-rc.4/rc.5 及 0.2.3-alpha.3 在 Markdown 链接解析（`parseFileLink`）与多个前端模块中直接调用了 Safari 17+ 才支持的 `URL.canParse`，抛出异常后会导致 `assistant-step` 槽位在当前页面生命周期内退位。现在在 WebKit 兼容层补齐非覆盖式的 `URL.canParse` 回退实现（覆盖主页面与 PDF Worker）。
+- 修复 macOS 13–15 上鼠标悬停在左侧栏项目或会话条目时紧凑悬停卡片（`HoverCard`）贴在窗口左上角并撑满整个窗口高度的问题：扩展 WebKit 锚点定位兼容层，支持 `position-area` 网格定位、`inset`/`place-self` 简写展开、React 内联 `position-anchor` 追踪以及 `flip-inline`/`flip-block`/`flip-start` 回退策略。
+
 ## [0.4.13] - 2026-11-27
 
 - 最低兼容 DSH 版本：`0.1.6`。
