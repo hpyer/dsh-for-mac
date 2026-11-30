@@ -96,3 +96,13 @@ dsh-pet 的动画素材是 VP9-alpha WebM。WebKit 能解码 VP9 但丢弃 alpha
 真实 WKWebView（macOS 13.7.8）复验 DSH 0.2.2-rc.5：账号菜单从视口角落修正到触发器上方并右对齐，工作区选择修正到触发器下方，模型选择右对齐触发器并保持 8px 间距；视图选项、更多菜单同样正确。合成页面覆盖上下/左右翻转、窗口兜底、`anchor-size()` 背景层和子菜单左右翻转。自动测试验证原生支持时跳过、内联属性保留、声明与 `@position-try` 解析、自定义属性回退、对齐以及 `safe` 溢出处理。
 
 边界：rc.5 的锚点规则只使用 `position-area: none`，本兼容层没有实现 `position-area` 的网格区域语义；只处理 DSH 使用的 `position: fixed` 浮动层，不改动绝对定位元素（其包含块是祖先元素）。不处理影子 DOM、构造样式表（`adoptedStyleSheets`）或需要百分比 anchor 侧边的规则，`@supports` 条件只做基础求值。样式表必须同源可读取（本机 DSH 服务满足）。macOS 11/12 未实机复验，原生 macOS 26 路径未改动。
+
+### `URL.canParse` 缺失导致助手正文槽位全局退位
+
+2026-12-01 在 macOS 13.7.8（WebKit 16.6）复查多个“会话看似无正文输出、仅显示过程条与底部操作/用量栏”的本地会话日志：会话本身均包含完整 `assistant/message` 文本块，问题出在前端渲染阶段。
+
+DSH 在 `ui-primitives` 的 `parseFileLink` 中无保护调用 `URL.canParse(path)`（Safari 17.0 / macOS 14 才原生支持），该路径在 `0.2.2-rc.5`（内联打包在 `dsh-web-frontend`）已存在，在 `0.2.3-alpha.3` 中独立拆分到 `@deepseek-ai/dsh-client-ui-primitives`（用户反馈自 `0.2.2-rc.4` 起即受影响）。此外，`0.2.3-alpha.3` 的 `dsh-client-ui-connector-account`、`dsh-client-ui-connectors`、`dsh-client-ui-file-actions`、`dsh-client-ui-plugin-market` 与 `dsh-experimental-client-ui-forge` 也直接调用了 `URL.canParse`。
+
+在 WebKit 16.6 中，只要任意一条助手 Markdown 消息渲染链接或图片触发 `parseFileLink`，就会抛出 `TypeError: URL.canParse is not a function`。该异常被 `dsh-client-ui-renderer` 在 `keyed` 槽位 `conversation.chat.node` 上的 `SlotErrorBoundary` 捕获后，会执行 `abdicate: true` 将 `assistant-step`（`AssistantNodeView`）从当前页面生命周期中永久退位（`deadCell`）；此后切换到任意其他会话或继续对话，即使回复不含链接，所有助手正文也都只渲染空占位，而同槽位下的 `turn-process` 与 `turn-tail` 仍正常显示。
+
+兼容层在 `WebKitCompatibility.swift` 的 `needsStandardCompatibility` 与 `installStandardCompatibility` 中补齐非覆盖式的 `URL.canParse` 回退实现（基于 `new Constructor(input[, base])` 返回布尔值，支持分离调用并保留已有原生实现）。`WebKitCompatibilityTests` 在 `JSContext` 与本机 macOS 13.7.8 真实 `WKWebView` 中均已验证。

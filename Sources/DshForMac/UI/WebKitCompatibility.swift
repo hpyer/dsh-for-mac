@@ -108,6 +108,7 @@ enum WebKitCompatibility {
         typeof Promise.withResolvers !== 'function'
         || typeof Promise.try !== 'function'
         || typeof globalThis.URL?.parse !== 'function'
+        || typeof globalThis.URL?.canParse !== 'function'
         || typeof RegExp.escape !== 'function'
         || typeof Math.sumPrecise !== 'function'
         || typeof Map.prototype.getOrInsertComputed !== 'function'
@@ -172,6 +173,22 @@ enum WebKitCompatibility {
               return base === undefined ? new this(input) : new this(input, base);
             } catch (_) {
               return null;
+            }
+          };
+        }
+
+        if (typeof scope.URL === 'function' && typeof scope.URL.canParse !== 'function') {
+          scope.URL.canParse = function(input, base) {
+            const Constructor = typeof this === 'function' ? this : scope.URL;
+            try {
+              if (base === undefined) {
+                new Constructor(input);
+              } else {
+                new Constructor(input, base);
+              }
+              return true;
+            } catch (_) {
+              return false;
             }
           };
         }

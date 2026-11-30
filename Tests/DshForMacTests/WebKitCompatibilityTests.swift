@@ -1,4 +1,5 @@
 import JavaScriptCore
+import WebKit
 import XCTest
 @testable import DshForMac
 
@@ -131,6 +132,12 @@ final class WebKitCompatibilityTests: XCTestCase {
                 emptySum: Object.is(Math.sumPrecise([]), -0),
                 url: URL.parse('child', 'base/').href,
                 invalidURL: URL.parse('bad') === null,
+                canParseValid: URL.canParse('child', 'base/') === true,
+                canParseInvalid: URL.canParse('bad') === false,
+                canParseDetached: (() => {
+                  const fn = URL.canParse;
+                  return fn('child', 'base/') === true && fn('bad') === false;
+                })(),
                 existing, inserted, computed,
                 defaultValue: map.getOrInsert('present', 9),
                 intersection: Array.from(new Set([1, 2, 3]).intersection(new Set([2, 3, 4]))),
@@ -143,7 +150,7 @@ final class WebKitCompatibilityTests: XCTestCase {
         )
         XCTAssertTrue(
             result?.toString()
-                == #"{"deferred":true,"promiseTry":true,"preciseSum":1,"emptySum":true,"url":"base/child","invalidURL":true,"existing":0,"inserted":7,"computed":0,"defaultValue":0,"intersection":[2,3],"escaped":true,"notOvermatched":true,"bytes":[1,2,3]}"#
+                == #"{"deferred":true,"promiseTry":true,"preciseSum":1,"emptySum":true,"url":"base/child","invalidURL":true,"canParseValid":true,"canParseInvalid":true,"canParseDetached":true,"existing":0,"inserted":7,"computed":0,"defaultValue":0,"intersection":[2,3],"escaped":true,"notOvermatched":true,"bytes":[1,2,3]}"#
         )
     }
 
@@ -210,6 +217,7 @@ final class WebKitCompatibilityTests: XCTestCase {
                   && typeof Promise.withResolvers === 'function'
                   && typeof Promise.try === 'function'
                   && typeof URL.parse === 'function'
+                  && typeof URL.canParse === 'function'
                   && typeof Map.prototype.getOrInsertComputed === 'function'
                   && typeof Set.prototype.intersection === 'function'
                   && typeof Uint8Array.fromBase64 === 'function'
@@ -256,5 +264,64 @@ final class WebKitCompatibilityTests: XCTestCase {
         context.evaluateScript(WebKitCompatibility.script)
         XCTAssertNil(context.exception)
         XCTAssertTrue(context.evaluateScript("Promise.withResolvers === originalWithResolvers")?.toBool() == true)
+    }
+
+    @MainActor
+    func testSuppliesURLCanParseInWebKitAndPreservesNativeImplementation() async throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript(
+            """
+            globalThis.URL = class URL {};
+            URL.canParse = function nativeCanParse() { return true; };
+            globalThis.originalCanParse = URL.canParse;
+            """
+        )
+        context.evaluateScript(WebKitCompatibility.script)
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(context.evaluateScript("URL.canParse === originalCanParse")?.toBool() == true)
+
+        let configuration = WKWebViewConfiguration()
+        let setup = """
+        Object.defineProperty(URL, 'canParse', { value: undefined, configurable: true, writable: true });
+        """
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: setup + "\n" + WebKitCompatibility.script,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .page
+        ))
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
+        webView.loadHTMLString("<!doctype html><title>URL.canParse test</title>", baseURL: URL(string: "http://127.0.0.1:3080/"))
+        for _ in 0..<500 {
+            if !webView.isLoading { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertFalse(webView.isLoading)
+
+        let result: Any = try await withCheckedThrowingContinuation { continuation in
+            webView.callAsyncJavaScript(
+                """
+                const fn = URL.canParse;
+                return {
+                  https: URL.canParse('https://motrix.app/zh/manual/plugin-development/'),
+                  relPath: URL.canParse('src/foo.ts'),
+                  readme: URL.canParse('README.md'),
+                  withBase: URL.canParse('/docs', 'https://example.com'),
+                  badBase: URL.canParse('/docs', 'not-a-base'),
+                  detached: fn('https://example.com') === true && fn('README.md') === false
+                };
+                """,
+                arguments: [:],
+                in: nil,
+                in: .page
+            ) { continuation.resume(with: $0) }
+        }
+        let values = try XCTUnwrap(result as? [String: Any])
+        XCTAssertEqual(values["https"] as? Bool, true)
+        XCTAssertEqual(values["relPath"] as? Bool, false)
+        XCTAssertEqual(values["readme"] as? Bool, false)
+        XCTAssertEqual(values["withBase"] as? Bool, true)
+        XCTAssertEqual(values["badBase"] as? Bool, false)
+        XCTAssertEqual(values["detached"] as? Bool, true)
     }
 }
