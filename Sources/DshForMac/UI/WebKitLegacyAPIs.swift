@@ -31,6 +31,36 @@ enum WebKitLegacyAPIs {
         const position = offset < 0 ? string.length + offset : offset;
         return position < 0 || position >= string.length ? undefined : string.charAt(position);
       });
+      define(scope.String.prototype, 'isWellFormed', function() {
+        const string = String(objectOf(this));
+        for (let index = 0; index < string.length; index++) {
+          const code = string.charCodeAt(index);
+          if (code >= 0xD800 && code <= 0xDBFF) {
+            const next = index + 1 < string.length ? string.charCodeAt(index + 1) : 0;
+            if (next < 0xDC00 || next > 0xDFFF) return false;
+            index++;
+          } else if (code >= 0xDC00 && code <= 0xDFFF) {
+            return false;
+          }
+        }
+        return true;
+      });
+      define(scope.String.prototype, 'toWellFormed', function() {
+        const string = String(objectOf(this));
+        let result = '', lastCopied = 0;
+        for (let index = 0; index < string.length; index++) {
+          const code = string.charCodeAt(index);
+          if (code >= 0xD800 && code <= 0xDBFF) {
+            const next = index + 1 < string.length ? string.charCodeAt(index + 1) : 0;
+            if (next >= 0xDC00 && next <= 0xDFFF) { index++; continue; }
+          } else if (code < 0xDC00 || code > 0xDFFF) {
+            continue;
+          }
+          result += string.slice(lastCopied, index) + '\uFFFD';
+          lastCopied = index + 1;
+        }
+        return lastCopied === 0 ? string : result + string.slice(lastCopied);
+      });
       for (const name of ['findLast', 'findLastIndex']) {
         define(scope.Array.prototype, name, function(predicate, thisArg) {
           const object = objectOf(this), length = lengthOf(object);
@@ -212,6 +242,21 @@ enum WebKitLegacyAPIs {
       define(scope.AbortSignal?.prototype, 'throwIfAborted', function() {
         if (this.aborted) throw 'reason' in this ? this.reason : new scope.DOMException('The operation was aborted.', 'AbortError');
       });
+      if (scope.crypto && typeof scope.crypto.randomUUID !== 'function' && typeof scope.crypto.getRandomValues === 'function') {
+        const cryptoTarget = typeof scope.Crypto === 'function' && scope.crypto instanceof scope.Crypto
+          ? scope.Crypto.prototype : scope.crypto;
+        define(cryptoTarget, 'randomUUID', function() {
+          const bytes = new scope.Uint8Array(16);
+          scope.crypto.getRandomValues(bytes);
+          bytes[6] = (bytes[6] & 0x0f) | 0x40;
+          bytes[8] = (bytes[8] & 0x3f) | 0x80;
+          let hex = '';
+          for (let index = 0; index < bytes.length; index++) {
+            hex += bytes[index].toString(16).padStart(2, '0');
+          }
+          return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+        });
+      }
     }
     """#
 }

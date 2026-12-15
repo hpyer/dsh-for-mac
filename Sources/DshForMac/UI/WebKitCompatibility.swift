@@ -96,13 +96,16 @@ enum WebKitCompatibility {
         || typeof Array.prototype.findLastIndex !== 'function'
         || typeof Array.prototype.toSorted !== 'function'
         || typeof Array.prototype.toReversed !== 'function'
+        || typeof String.prototype.isWellFormed !== 'function'
+        || typeof String.prototype.toWellFormed !== 'function'
         || typeof Symbol.dispose === 'undefined'
         || typeof globalThis.structuredClone !== 'function'
         || typeof ArrayBuffer.prototype.transferToFixedLength !== 'function'
         || typeof Uint8Array.prototype.toBase64 !== 'function'
         || (typeof Response === 'function' && typeof Response.prototype.bytes !== 'function')
         || (typeof ReadableStream === 'function' && typeof ReadableStream.prototype[Symbol.asyncIterator] !== 'function')
-        || (typeof AbortSignal === 'function' && typeof AbortSignal.prototype.throwIfAborted !== 'function');
+        || (typeof AbortSignal === 'function' && typeof AbortSignal.prototype.throwIfAborted !== 'function')
+        || (typeof crypto === 'object' && crypto !== null && typeof crypto.randomUUID !== 'function');
       const needsIteratorCompatibility = typeof globalThis.Iterator === 'undefined';
       const needsStandardCompatibility =
         typeof Promise.withResolvers !== 'function'

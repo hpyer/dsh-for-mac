@@ -125,6 +125,56 @@ final class WebKitLegacyValueTests: XCTestCase {
         context.evaluateScript(WebKitCompatibility.script)
         XCTAssertTrue(context.evaluateScript("savedDisposal.dispose === Symbol.dispose")?.toBool() == true)
     }
+
+    func testStringWellFormedAndRandomUUIDFallbacksMatchSpecAndLeaveNativesUntouched() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        String.prototype.isWellFormed = undefined;
+        String.prototype.toWellFormed = undefined;
+        globalThis.crypto = {
+          getRandomValues(array) {
+            for (let i = 0; i < array.length; i++) array[i] = i * 17;
+            return array;
+          }
+        };
+        """)
+        context.evaluateScript(WebKitCompatibility.script)
+        XCTAssertNil(context.exception)
+        let result = context.evaluateScript("""
+        (() => {
+          const emoji = '\\uD83D\\uDE00';
+          const loneHigh = 'a\\uD800b';
+          const loneLow = 'a\\uDC00b';
+          const trailingHigh = 'abc\\uD800';
+          const reversedPair = '\\uDC00\\uD800';
+          let rejectsNull = false;
+          try { String.prototype.toWellFormed.call(null); } catch (e) { rejectsNull = e instanceof TypeError; }
+          const uuid = crypto.randomUUID();
+          return JSON.stringify({
+            wellAscii: 'hello'.isWellFormed(),
+            wellEmoji: emoji.isWellFormed(),
+            badHigh: loneHigh.isWellFormed(),
+            badLow: loneLow.isWellFormed(),
+            badTrailing: trailingHigh.isWellFormed(),
+            badReversed: reversedPair.isWellFormed(),
+            fixedAscii: 'hello'.toWellFormed() === 'hello',
+            fixedEmoji: emoji.toWellFormed() === emoji,
+            fixedHigh: loneHigh.toWellFormed() === 'a\\uFFFDb',
+            fixedLow: loneLow.toWellFormed() === 'a\\uFFFDb',
+            fixedTrailing: trailingHigh.toWellFormed() === 'abc\\uFFFD',
+            fixedReversed: reversedPair.toWellFormed() === '\\uFFFD\\uFFFD',
+            rejectsNull,
+            uuidFormat: /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uuid),
+            uuidValue: uuid
+          });
+        })()
+        """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(
+            result?.toString(),
+            #"{"wellAscii":true,"wellEmoji":true,"badHigh":false,"badLow":false,"badTrailing":false,"badReversed":false,"fixedAscii":true,"fixedEmoji":true,"fixedHigh":true,"fixedLow":true,"fixedTrailing":true,"fixedReversed":true,"rejectsNull":true,"uuidFormat":true,"uuidValue":"00112233-4455-4677-8899-aabbccddeeff"}"#
+        )
+    }
 }
 
 @MainActor
