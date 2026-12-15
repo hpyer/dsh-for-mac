@@ -77,7 +77,6 @@ enum DSHRuntimeError: LocalizedError {
     case nativeDependencyMissing(String)
     case selectedVersionUnavailable(String)
     case versionBelowMinimum(String)
-    case nodeVersionIncompatible(dshVersion: String, nodeVersion: SemanticVersion, requirement: String)
     case portInUse(Int)
     case startupFailed(String)
     case startupTimedOut(String)
@@ -86,11 +85,6 @@ enum DSHRuntimeError: LocalizedError {
 
     var requiresUpgrade: Bool {
         if case .versionBelowMinimum = self { return true }
-        return false
-    }
-
-    var requiresNodeUpgrade: Bool {
-        if case .nodeVersionIncompatible = self { return true }
         return false
     }
 
@@ -112,8 +106,6 @@ enum DSHRuntimeError: LocalizedError {
             "所选 DSH 版本 \(version) 不可用。请选择另一个已安装版本。"
         case let .versionBelowMinimum(version):
             "DSH \(version) 低于当前 DshForMac 要求的最低版本 \(DSHCompatibility.minimumVersion)。请升级 DSH。"
-        case let .nodeVersionIncompatible(dshVersion, nodeVersion, requirement):
-            "DSH \(dshVersion) 需要 Node.js \(requirement)，当前为 Node \(nodeVersion)。请升级或切换 Node.js 后重试。"
         case let .startupFailed(reason):
             "DSH 启动失败。\(reason)"
         case let .startupTimedOut(log):
@@ -204,7 +196,7 @@ final class DSHRuntimeManager {
                 version: selectedVersion,
                 in: versionsDirectory,
                 rootDirectory: rootDirectory,
-                runtime: runtime,
+                nodeURL: runtime.nodeURL,
                 port: port,
                 environment: environment
             )
@@ -215,7 +207,7 @@ final class DSHRuntimeManager {
                 version: currentVersion,
                 in: versionsDirectory,
                 rootDirectory: rootDirectory,
-                runtime: runtime,
+                nodeURL: runtime.nodeURL,
                 port: port,
                 environment: environment
             )
@@ -227,7 +219,7 @@ final class DSHRuntimeManager {
             version: update.version,
             in: versionsDirectory,
             rootDirectory: rootDirectory,
-            runtime: runtime,
+            nodeURL: runtime.nodeURL,
             port: port,
             environment: environment
         )
@@ -247,7 +239,7 @@ final class DSHRuntimeManager {
             version: version,
             in: versionsDirectory,
             rootDirectory: rootDirectory,
-            runtime: runtime,
+            nodeURL: runtime.nodeURL,
             port: settings.port,
             environment: environment
         )
@@ -261,7 +253,7 @@ final class DSHRuntimeManager {
             version: update.version,
             in: runtimeVersionsDirectory(in: rootDirectory),
             rootDirectory: rootDirectory,
-            runtime: runtime,
+            nodeURL: runtime.nodeURL,
             port: settings.port,
             environment: processEnvironment(for: runtime)
         )
@@ -297,13 +289,6 @@ final class DSHRuntimeManager {
     func downloadVersion(_ version: String, using runtime: NodeRuntime) async throws {
         guard DSHCompatibility.supports(version) else {
             throw DSHRuntimeError.versionBelowMinimum(version)
-        }
-        guard runtime.supportsDSHVersion(version) else {
-            throw DSHRuntimeError.nodeVersionIncompatible(
-                dshVersion: version,
-                nodeVersion: runtime.version,
-                requirement: NodeRuntime.requiredNodeDescription(for: version)
-            )
         }
         guard let npmURL = runtime.npmURL else { throw DSHRuntimeError.npmUnavailable }
         let resolvedRelease = try await resolveRelease(
@@ -356,13 +341,6 @@ final class DSHRuntimeManager {
     ) async throws {
         guard DSHCompatibility.supports(release.version) else {
             throw DSHRuntimeError.versionBelowMinimum(release.version)
-        }
-        guard runtime.supportsDSHVersion(release.version) else {
-            throw DSHRuntimeError.nodeVersionIncompatible(
-                dshVersion: release.version,
-                nodeVersion: runtime.version,
-                requirement: NodeRuntime.requiredNodeDescription(for: release.version)
-            )
         }
         guard let npmURL = runtime.npmURL else { throw DSHRuntimeError.npmUnavailable }
         let rootDirectory = try applicationSupportDirectory()
@@ -818,7 +796,7 @@ final class DSHRuntimeManager {
         version: String,
         in versionsDirectory: URL,
         rootDirectory: URL,
-        runtime: NodeRuntime,
+        nodeURL: URL,
         port: Int,
         environment: [String: String]
     ) async throws -> DSHStartupResult {
@@ -826,14 +804,6 @@ final class DSHRuntimeManager {
         guard DSHCompatibility.supports(version) else {
             throw DSHRuntimeError.versionBelowMinimum(version)
         }
-        guard runtime.supportsDSHVersion(version) else {
-            throw DSHRuntimeError.nodeVersionIncompatible(
-                dshVersion: version,
-                nodeVersion: runtime.version,
-                requirement: NodeRuntime.requiredNodeDescription(for: version)
-            )
-        }
-        let nodeURL = runtime.nodeURL
         let runtimeDirectory = versionsDirectory.appendingPathComponent(version, isDirectory: true)
         let executableURL = runtimeDirectory.appendingPathComponent("node_modules/.bin/dsh")
         guard fileManager.isExecutableFile(atPath: executableURL.path) else {

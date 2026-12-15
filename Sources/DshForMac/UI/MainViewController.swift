@@ -326,9 +326,7 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
     }
 
     private func showStartupError(_ error: Error) {
-        let runtimeError = error as? DSHRuntimeError
-        let requiresUpgrade = runtimeError?.requiresUpgrade == true
-        let requiresNodeUpgrade = runtimeError?.requiresNodeUpgrade == true
+        let requiresUpgrade = (error as? DSHRuntimeError)?.requiresUpgrade == true
         cancelWebRecovery()
         webAddress = nil
         activeDSHVersion = nil
@@ -337,16 +335,15 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
         showEnvironmentView()
         primaryButton.isEnabled = true
         redownloadButton.isEnabled = true
-        chooseNodeButton.isHidden = !requiresNodeUpgrade
-        nodeWebsiteButton.isHidden = !requiresNodeUpgrade
-        let title = requiresUpgrade ? "DSH 版本过低" : (requiresNodeUpgrade ? "Node.js 版本不兼容" : "DSH 启动失败")
-        statusLabel.stringValue = title
+        chooseNodeButton.isHidden = true
+        nodeWebsiteButton.isHidden = true
+        statusLabel.stringValue = requiresUpgrade ? "DSH 版本过低" : "DSH 启动失败"
         detailLabel.stringValue = error.localizedDescription
-        primaryButton.title = requiresNodeUpgrade ? "重新检测并启动" : "重新启动 DSH"
+        primaryButton.title = "重新启动 DSH"
         primaryButton.isHidden = requiresUpgrade
-        redownloadButton.isHidden = requiresUpgrade || requiresNodeUpgrade
+        redownloadButton.isHidden = requiresUpgrade
         upgradeDSHButton.isHidden = !requiresUpgrade
-        reportServiceStatus(title, isRunning: false)
+        reportServiceStatus(requiresUpgrade ? "DSH 版本过低" : "DSH 启动失败", isRunning: false)
     }
 
     private func refreshRollbackButton() {
