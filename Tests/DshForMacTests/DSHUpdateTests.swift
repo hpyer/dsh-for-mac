@@ -16,19 +16,19 @@ final class DSHUpdateTests: XCTestCase {
     }
 
     func testMinimumDSHVersionHandlesPrereleaseAndStableReleases() {
-        XCTAssertTrue(DSHCompatibility.minimumVersion == "0.1.6")
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.5-alpha.2"))
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.5-rc.0"))
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.4"))
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.5-rc.1"))
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.5-rc.3"))
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.5"))
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.6-alpha.2"))
-        XCTAssertTrue(!DSHCompatibility.supports("0.1.6-rc.1"))
-        XCTAssertTrue(DSHCompatibility.supports("0.1.6"))
-        XCTAssertTrue(DSHCompatibility.supports("0.1.6+build.1"))
-        XCTAssertTrue(DSHCompatibility.supports("0.1.7-rc.1"))
-        XCTAssertTrue(DSHCompatibility.supports("0.2.0-rc.2"))
+        XCTAssertTrue(DSHCompatibility.minimumVersion == "0.2.1-rc.1")
+        XCTAssertTrue(!DSHCompatibility.supports("0.1.6"))
+        XCTAssertTrue(!DSHCompatibility.supports("0.1.7-rc.2"))
+        XCTAssertTrue(!DSHCompatibility.supports("0.2.0-rc.1"))
+        XCTAssertTrue(!DSHCompatibility.supports("0.2.0-rc.2"))
+        XCTAssertTrue(!DSHCompatibility.supports("0.2.1-alpha.1"))
+        XCTAssertTrue(!DSHCompatibility.supports("0.2.1-alpha.5"))
+        XCTAssertTrue(DSHCompatibility.supports("0.2.1-rc.1"))
+        XCTAssertTrue(DSHCompatibility.supports("0.2.1-rc.1+build.1"))
+        XCTAssertTrue(DSHCompatibility.supports("0.2.1-rc.2"))
+        XCTAssertTrue(DSHCompatibility.supports("0.2.1"))
+        XCTAssertTrue(DSHCompatibility.supports("0.2.2-rc.5"))
+        XCTAssertTrue(DSHCompatibility.supports("0.3.0-rc.2"))
     }
 
     func testIncompatibleSelectedDSHIsPreservedAndNeverStarted() async throws {
@@ -253,8 +253,8 @@ final class DSHUpdateTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
         window.orderFront(nil)
-        controller.update(serviceStatus: "运行中", runtimeVersion: "0.1.7-rc.1",
-                          installedVersions: ["0.1.7-rc.1"], updateCheckStatus: "DSH 已是最新版本。",
+        controller.update(serviceStatus: "运行中", runtimeVersion: "0.2.1-rc.1",
+                          installedVersions: ["0.2.1-rc.1"], updateCheckStatus: "DSH 已是最新版本。",
                           canDownloadUpdate: false, isUpdateOperationInProgress: false,
                           recommendedPlugins: [], pluginStatus: "", isPluginOperationInProgress: false)
         let result = try XCTUnwrap(descendants(controller.view).compactMap { $0 as? NSTextField }.first {
