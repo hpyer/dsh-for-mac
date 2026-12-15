@@ -2,6 +2,19 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式。
 
+## [0.5.0] - 2026-12-15
+
+- 最低兼容 DSH 版本：`0.2.1-rc.1`。
+
+### 调整
+
+- 将最低兼容 DSH 版本由 `0.1.6` 提升至 `0.2.1-rc.1`，并移除仅面向早于 `0.2.1-alpha.1` 的旧版草稿格式兼容层；低于门槛的受管运行时目录与用户数据继续保留。
+- 在 Node.js 环境引导与文档中补充 DSH 0.3.0+ 的推荐版本说明（推荐 `24.22.3+` 或 `26.13.1+`，最低门槛仍保持 `22.19+` 或 `v24+`）。
+
+### 修复
+
+- 补齐旧版 macOS WebKit 的 `String.prototype.isWellFormed`、`String.prototype.toWellFormed`（Safari 16.4+）与 `crypto.randomUUID`（Safari 15.4+）非覆盖式回退实现（覆盖主页面与 PDF Worker），避免在 DSH 0.3.0 等新版本上因缺失这些 API 而报错。
+
 ## [0.4.14] - 2026-12-01
 
 - 最低兼容 DSH 版本：`0.1.6`。
