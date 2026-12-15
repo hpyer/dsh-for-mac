@@ -108,4 +108,37 @@ final class SemanticVersionTests: XCTestCase {
         XCTAssertTrue(!NodeRuntime(nodeURL: URL(fileURLWithPath: "/node"), npmURL: nil, pnpmURL: nil, corepackURL: nil, npxURL: nil, version: node23, architecture: "arm64").supportsDSH)
         XCTAssertTrue(NodeRuntime(nodeURL: URL(fileURLWithPath: "/node"), npmURL: nil, pnpmURL: nil, corepackURL: nil, npxURL: nil, version: node24, architecture: "arm64").supportsDSH)
     }
+
+    func testEnforcesVersionSpecificNodeRequirementsForDSHReleases() throws {
+        func runtime(_ versionString: String) throws -> NodeRuntime {
+            let version = try XCTUnwrap(SemanticVersion(string: versionString))
+            return NodeRuntime(
+                nodeURL: URL(fileURLWithPath: "/node"),
+                npmURL: nil, pnpmURL: nil, corepackURL: nil, npxURL: nil,
+                version: version, architecture: "arm64"
+            )
+        }
+
+        // Legacy DSH (< 0.2.2-alpha.2)
+        XCTAssertTrue(try runtime("22.19.0").supportsDSHVersion("0.2.1-rc.1"))
+        XCTAssertTrue(try runtime("24.0.0").supportsDSHVersion("0.2.1-rc.1"))
+        XCTAssertFalse(try runtime("23.0.0").supportsDSHVersion("0.2.1-rc.1"))
+
+        // DSH 0.2.2-alpha.2 .. 0.2.3-alpha.1 (>= 24.9.0)
+        XCTAssertFalse(try runtime("22.19.0").supportsDSHVersion("0.2.2-rc.5"))
+        XCTAssertFalse(try runtime("24.8.9").supportsDSHVersion("0.2.2-rc.5"))
+        XCTAssertTrue(try runtime("24.9.0").supportsDSHVersion("0.2.2-rc.5"))
+        XCTAssertTrue(try runtime("24.22.2").supportsDSHVersion("0.2.3-alpha.1"))
+
+        // DSH >= 0.2.3-alpha.2 (^24.22.3 || >=26.13.1)
+        XCTAssertFalse(try runtime("22.19.0").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertFalse(try runtime("24.9.0").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertFalse(try runtime("24.22.2").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertTrue(try runtime("24.22.3").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertTrue(try runtime("24.23.0").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertFalse(try runtime("25.0.0").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertFalse(try runtime("26.13.0").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertTrue(try runtime("26.13.1").supportsDSHVersion("0.3.0-rc.2"))
+        XCTAssertTrue(try runtime("27.0.0").supportsDSHVersion("0.3.0-rc.2"))
+    }
 }

@@ -12,6 +12,38 @@ struct NodeRuntime: Equatable, Sendable {
     var supportsDSH: Bool {
         (version.major == 22 && version.minor >= 19) || version.major >= 24
     }
+
+    func supportsDSHVersion(_ dshVersion: String) -> Bool {
+        guard let target = SemanticVersion(string: dshVersion) else {
+            return supportsDSH
+        }
+        if let modernBoundary = SemanticVersion(string: "0.2.3-alpha.2"), target >= modernBoundary {
+            // DSH >= 0.2.3-alpha.2 requires `^24.22.3 || >=26.13.1`.
+            let supports24 = version.major == 24
+                && (version.minor > 22 || (version.minor == 22 && version.patch >= 3))
+            let supports26 = version.major > 26
+                || (version.major == 26 && (version.minor > 13 || (version.minor == 13 && version.patch >= 1)))
+            return supports24 || supports26
+        }
+        if let node24Boundary = SemanticVersion(string: "0.2.2-alpha.2"), target >= node24Boundary {
+            // DSH 0.2.2-alpha.2 .. 0.2.3-alpha.1 requires `>=24.9.0`.
+            return version.major > 24 || (version.major == 24 && version.minor >= 9)
+        }
+        return supportsDSH
+    }
+
+    static func requiredNodeDescription(for dshVersion: String) -> String {
+        guard let target = SemanticVersion(string: dshVersion) else {
+            return "22.19+（仅 v22）或 v24+"
+        }
+        if let modernBoundary = SemanticVersion(string: "0.2.3-alpha.2"), target >= modernBoundary {
+            return "24.22.3+（24.x）或 26.13.1+"
+        }
+        if let node24Boundary = SemanticVersion(string: "0.2.2-alpha.2"), target >= node24Boundary {
+            return "24.9.0+"
+        }
+        return "22.19+（仅 v22）或 v24+"
+    }
 }
 
 enum NodeRuntimeStatus: Equatable, Sendable {
@@ -40,7 +72,7 @@ extension NodeRuntimeStatus {
         case let .ready(runtime):
             "Node \(runtime.version) · \(runtime.architecture) · \(runtime.nodeURL.path)"
         case let .unsupported(runtime):
-            "检测到 Node \(runtime.version)。DSH 目前需要 22.19+（仅 v22）或 v24+。"
+            "检测到 Node \(runtime.version)。DSH 0.3.0+ 需要 Node 24.22.3+（24.x）或 26.13.1+；旧版 DSH 最低需要 22.19+（仅 v22）或 v24+。"
         case let .missingNpm(runtime):
             "检测到 Node \(runtime.version)，但未找到配套 npm。请重新安装 Node.js。"
         case let .missingNpx(runtime):

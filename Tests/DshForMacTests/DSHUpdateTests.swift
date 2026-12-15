@@ -57,6 +57,48 @@ final class DSHUpdateTests: XCTestCase {
         XCTAssertTrue(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("commands").path))
     }
 
+    func testIncompatibleNodeForDSH030FailsBeforeDownloadOrLaunch() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let oldNode = NodeRuntime(
+            nodeURL: fixture.runtime.nodeURL,
+            npmURL: fixture.runtime.npmURL,
+            pnpmURL: fixture.runtime.pnpmURL,
+            corepackURL: fixture.runtime.corepackURL,
+            npxURL: fixture.runtime.npxURL,
+            version: try XCTUnwrap(SemanticVersion(string: "24.22.2")),
+            architecture: "arm64"
+        )
+        let version = "0.3.0-rc.2"
+        fixture.settings.selectedRuntimeVersion = version
+        let directory = fixture.root.appendingPathComponent("DshForMac/runtimes/versions/\(version)")
+        let executable = directory.appendingPathComponent("node_modules/.bin/dsh")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\nexit 0\n".write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+
+        let manager = fixture.manager()
+        do {
+            _ = try await manager.start(using: oldNode)
+            XCTFail("Expected nodeVersionIncompatible error")
+        } catch let error as DSHRuntimeError {
+            XCTAssertTrue(error.requiresNodeUpgrade)
+            if case let .nodeVersionIncompatible(dshVersion, nodeVersion, _) = error {
+                XCTAssertEqual(dshVersion, version)
+                XCTAssertEqual(nodeVersion, oldNode.version)
+            } else {
+                XCTFail("Unexpected runtime error: \(error)")
+            }
+        }
+        do {
+            try await manager.downloadVersion(version, using: oldNode)
+            XCTFail("Expected nodeVersionIncompatible error on download")
+        } catch let error as DSHRuntimeError {
+            XCTAssertTrue(error.requiresNodeUpgrade)
+        }
+        XCTAssertTrue(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("commands").path))
+    }
+
     func testIncompatibleCurrentDSHCannotStartDownloadOrRollback() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -440,7 +482,7 @@ private final class Fixture {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: npm.path)
         runtime = NodeRuntime(
             nodeURL: root.appendingPathComponent("node"), npmURL: npm, pnpmURL: nil,
-            corepackURL: nil, npxURL: nil, version: try XCTUnwrap(SemanticVersion(string: "22.19.0")),
+            corepackURL: nil, npxURL: nil, version: try XCTUnwrap(SemanticVersion(string: "24.22.3")),
             architecture: "arm64"
         )
     }
