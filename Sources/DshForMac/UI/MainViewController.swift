@@ -26,8 +26,9 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
     private let marketRestartBridgeToken = UUID().uuidString
     private let sessionRepairBridgeToken = UUID().uuidString
     private let computerUseGuardBridgeToken = UUID().uuidString
+    private let openWithApplicationGuardBridgeToken = UUID().uuidString
     private var isRepairingSession = false
-    private var isShowingComputerUseUnsupportedAlert = false
+    private var isShowingUnsupportedFeatureAlert = false
     private var workspaceDrop2AddBridgeToken: String?
     private var taskNotificationBridgeToken: String?
     private var pendingNotificationSessionId: String?
@@ -86,6 +87,16 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
             )
             contentController.addUserScript(WKUserScript(
                 source: DSHComputerUseGuardBridge.script(token: computerUseGuardBridgeToken),
+                injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .page
+            ))
+        }
+        if !DSHOpenWithApplicationGuardBridge.isCurrentSystemSupported {
+            contentController.add(
+                WeakScriptMessageHandler(owner: self),
+                name: DSHOpenWithApplicationGuardBridge.handlerName
+            )
+            contentController.addUserScript(WKUserScript(
+                source: DSHOpenWithApplicationGuardBridge.script(token: openWithApplicationGuardBridgeToken),
                 injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .page
             ))
         }
@@ -1030,7 +1041,18 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
                   let reason = DSHComputerUseGuardBridge.reason(
                       from: payload, expectedToken: computerUseGuardBridgeToken
                   ) else { return }
-            presentComputerUseUnsupportedAlert(for: reason)
+            let content = DSHComputerUseGuardBridge.alertContent(for: reason)
+            presentUnsupportedFeatureAlert(title: content.title, message: content.message)
+            return
+        }
+
+        if message.name == DSHOpenWithApplicationGuardBridge.handlerName {
+            guard let url = message.frameInfo.request.url, isLocalDSHURL(url),
+                  DSHOpenWithApplicationGuardBridge.isValidPayload(
+                      payload, expectedToken: openWithApplicationGuardBridgeToken
+                  ) else { return }
+            let content = DSHOpenWithApplicationGuardBridge.alertContent()
+            presentUnsupportedFeatureAlert(title: content.title, message: content.message)
             return
         }
 
@@ -1042,22 +1064,21 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
         restartDeepSeekHarness()
     }
 
-    private func presentComputerUseUnsupportedAlert(for reason: DSHComputerUseGuardBridge.Reason) {
-        guard !isShowingComputerUseUnsupportedAlert else { return }
-        isShowingComputerUseUnsupportedAlert = true
-        let content = DSHComputerUseGuardBridge.alertContent(for: reason)
+    private func presentUnsupportedFeatureAlert(title: String, message: String) {
+        guard !isShowingUnsupportedFeatureAlert else { return }
+        isShowingUnsupportedFeatureAlert = true
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = content.title
-        alert.informativeText = content.message
+        alert.messageText = title
+        alert.informativeText = message
         alert.addButton(withTitle: "好")
         if let window = view.window {
             alert.beginSheetModal(for: window) { [weak self] _ in
-                self?.isShowingComputerUseUnsupportedAlert = false
+                self?.isShowingUnsupportedFeatureAlert = false
             }
         } else {
             alert.runModal()
-            isShowingComputerUseUnsupportedAlert = false
+            isShowingUnsupportedFeatureAlert = false
         }
     }
 
