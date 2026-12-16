@@ -108,6 +108,13 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
                 forMainFrameOnly: true
             )
         )
+        contentController.addUserScript(
+            WKUserScript(
+                source: WebKitCompatibility.disableSpellcheckScript,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: false
+            )
+        )
         let webView = WorkspaceDrop2AddWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self

@@ -94,6 +94,73 @@ enum WebKitCompatibility {
     })();
     """
 
+    /// Disables macOS WebKit spellcheck underlines in DSH input controls
+    /// (textareas, text inputs, and contenteditable editors), which frequently
+    /// flag code, paths, and mixed Chinese/English technical terms.
+    static let disableSpellcheckScript = """
+    (() => {
+      if (window.__dshForMacSpellcheckDisabledInstalled) return;
+      window.__dshForMacSpellcheckDisabledInstalled = true;
+
+      const editableSelector = 'textarea, input, [contenteditable], [spellcheck="true"]';
+
+      const disableOn = (element) => {
+        if (!(element instanceof HTMLElement)) return;
+        if (element.spellcheck !== false) element.spellcheck = false;
+        if (element.getAttribute('spellcheck') !== 'false') {
+          element.setAttribute('spellcheck', 'false');
+        }
+      };
+
+      const disableSubtree = (root) => {
+        if (root instanceof HTMLElement) {
+          if (root === document.documentElement || root === document.body || root.matches(editableSelector)) {
+            disableOn(root);
+          }
+        }
+        if (typeof root?.querySelectorAll !== 'function') return;
+        for (const element of root.querySelectorAll(editableSelector)) {
+          disableOn(element);
+        }
+      };
+
+      const start = () => {
+        if (document.documentElement) disableOn(document.documentElement);
+        if (document.body) disableOn(document.body);
+        disableSubtree(document);
+
+        document.addEventListener('focusin', (event) => {
+          if (event.target instanceof HTMLElement) disableOn(event.target);
+        }, true);
+
+        if (!document.documentElement) return;
+        const observer = new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            if (mutation.type === 'attributes') {
+              if (mutation.target instanceof HTMLElement) disableOn(mutation.target);
+            } else {
+              for (const node of mutation.addedNodes) {
+                if (node instanceof HTMLElement) disableSubtree(node);
+              }
+            }
+          }
+        });
+        observer.observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['spellcheck', 'contenteditable']
+        });
+      };
+
+      if (document.documentElement) {
+        start();
+      } else {
+        document.addEventListener('DOMContentLoaded', start, { once: true });
+      }
+    })();
+    """
+
     /// Supplies Web APIs used by recent DSH web releases but absent from the
     /// WebKit shipped with older supported macOS versions (for example, macOS 13).
     static let script = """

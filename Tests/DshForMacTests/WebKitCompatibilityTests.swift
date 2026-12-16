@@ -366,4 +366,67 @@ final class WebKitCompatibilityTests: XCTestCase {
         XCTAssertEqual(values["abortSignalAny"] as? Bool, true)
         XCTAssertEqual(values["toWellFormed"] as? Bool, true)
     }
+
+    @MainActor
+    func testDisableSpellcheckScriptCoversStaticDynamicAndReenabledInputs() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: WebKitCompatibility.disableSpellcheckScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: false
+        ))
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
+        webView.loadHTMLString(
+            """
+            <!doctype html>
+            <textarea id="composer" spellcheck="true"></textarea>
+            <input id="search" type="text">
+            <div id="editor" contenteditable="true" spellcheck="true"></div>
+            <div id="mount"></div>
+            """,
+            baseURL: URL(string: "http://127.0.0.1:3080/")
+        )
+        for _ in 0..<500 {
+            if !webView.isLoading { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertFalse(webView.isLoading)
+
+        let result: Any = try await withCheckedThrowingContinuation { continuation in
+            webView.callAsyncJavaScript(
+                """
+                const composer = document.getElementById('composer');
+                const search = document.getElementById('search');
+                const editor = document.getElementById('editor');
+
+                // Dynamically added input and an attribute flipped back to true
+                const dynamicArea = document.createElement('textarea');
+                dynamicArea.setAttribute('spellcheck', 'true');
+                document.getElementById('mount').appendChild(dynamicArea);
+                composer.setAttribute('spellcheck', 'true');
+
+                await new Promise((resolve) => setTimeout(resolve, 30));
+
+                return {
+                  htmlAttr: document.documentElement.getAttribute('spellcheck'),
+                  bodyAttr: document.body.getAttribute('spellcheck'),
+                  composer: composer.spellcheck === false && composer.getAttribute('spellcheck') === 'false',
+                  search: search.spellcheck === false && search.getAttribute('spellcheck') === 'false',
+                  editor: editor.spellcheck === false && editor.getAttribute('spellcheck') === 'false',
+                  dynamicArea: dynamicArea.spellcheck === false && dynamicArea.getAttribute('spellcheck') === 'false'
+                };
+                """,
+                arguments: [:],
+                in: nil,
+                in: .page
+            ) { continuation.resume(with: $0) }
+        }
+        let values = try XCTUnwrap(result as? [String: Any])
+        XCTAssertEqual(values["htmlAttr"] as? String, "false")
+        XCTAssertEqual(values["bodyAttr"] as? String, "false")
+        XCTAssertEqual(values["composer"] as? Bool, true)
+        XCTAssertEqual(values["search"] as? Bool, true)
+        XCTAssertEqual(values["editor"] as? Bool, true)
+        XCTAssertEqual(values["dynamicArea"] as? Bool, true)
+    }
 }
