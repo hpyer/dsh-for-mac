@@ -25,7 +25,9 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
     private let reconnectButton = NSButton(title: "重新连接", target: nil, action: nil)
     private let marketRestartBridgeToken = UUID().uuidString
     private let sessionRepairBridgeToken = UUID().uuidString
+    private let computerUseGuardBridgeToken = UUID().uuidString
     private var isRepairingSession = false
+    private var isShowingComputerUseUnsupportedAlert = false
     private var workspaceDrop2AddBridgeToken: String?
     private var taskNotificationBridgeToken: String?
     private var pendingNotificationSessionId: String?
@@ -77,6 +79,16 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
             source: DSHSessionRepairBridge.script(token: sessionRepairBridgeToken),
             injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .page
         ))
+        if !DSHComputerUseGuardBridge.isCurrentSystemSupported {
+            contentController.add(
+                WeakScriptMessageHandler(owner: self),
+                name: DSHComputerUseGuardBridge.handlerName
+            )
+            contentController.addUserScript(WKUserScript(
+                source: DSHComputerUseGuardBridge.script(token: computerUseGuardBridgeToken),
+                injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .page
+            ))
+        }
         contentController.addUserScript(
             WKUserScript(
                 source: WebKitCompatibility.conversationLayoutScript,
@@ -1013,12 +1025,40 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
             return
         }
 
+        if message.name == DSHComputerUseGuardBridge.handlerName {
+            guard let url = message.frameInfo.request.url, isLocalDSHURL(url),
+                  let reason = DSHComputerUseGuardBridge.reason(
+                      from: payload, expectedToken: computerUseGuardBridgeToken
+                  ) else { return }
+            presentComputerUseUnsupportedAlert(for: reason)
+            return
+        }
+
         guard message.name == DSHMarketRestartBridge.handlerName,
               let url = message.frameInfo.request.url, isLocalDSHURL(url),
               payload["token"] as? String == marketRestartBridgeToken
         else { return }
 
         restartDeepSeekHarness()
+    }
+
+    private func presentComputerUseUnsupportedAlert(for reason: DSHComputerUseGuardBridge.Reason) {
+        guard !isShowingComputerUseUnsupportedAlert else { return }
+        isShowingComputerUseUnsupportedAlert = true
+        let content = DSHComputerUseGuardBridge.alertContent(for: reason)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = content.title
+        alert.informativeText = content.message
+        alert.addButton(withTitle: "好")
+        if let window = view.window {
+            alert.beginSheetModal(for: window) { [weak self] _ in
+                self?.isShowingComputerUseUnsupportedAlert = false
+            }
+        } else {
+            alert.runModal()
+            isShowingComputerUseUnsupportedAlert = false
+        }
     }
 
     private func repairSession(_ request: DSHSessionRepairRequest) {
