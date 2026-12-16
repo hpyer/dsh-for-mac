@@ -2,6 +2,21 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式。
 
+## [0.5.1] - 2026-12-17
+
+- 最低兼容 DSH 版本：`0.2.1-rc.1`。
+
+### 新增
+
+- 为 DSH 0.3.0+ 的「自动电脑操作」增加系统版本拦截：在 macOS 14 以下系统尝试开启时弹窗提示需要 macOS 14 或更高版本并阻止开启；若此前已处于开启状态，打开对应页面时会自动关闭并提示。
+- 为文件「用其他应用打开 / 更多打开方式」增加系统版本拦截：在 macOS 12 以下系统点击下拉菜单时弹窗提示需要 macOS 12 或更高版本，保留默认打开与在 Finder 中显示不受影响。
+- 为本地 DSH 语音输入增加麦克风权限支持：在 `Info.plist` 中声明 `NSMicrophoneUsageDescription`，并在 `WKWebView` 中仅对本机配置的 `127.0.0.1:<port>` 来源授予纯麦克风采集权限。
+
+### 修复
+
+- 将 WebKit 兼容 polyfill 注入范围扩展至同源 `<iframe>`，兼容 DSH 0.3.0 新增的 iframe 脚本隔离环境。
+- 关闭 DSH 输入框（`textarea`、`input` 与 `contenteditable` 编辑区）的 macOS 拼写校验红色波浪下划线。
+
 ## [0.5.0] - 2026-12-15
 
 - 最低兼容 DSH 版本：`0.2.1-rc.1`。
