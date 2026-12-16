@@ -324,4 +324,46 @@ final class WebKitCompatibilityTests: XCTestCase {
         XCTAssertEqual(values["badBase"] as? Bool, false)
         XCTAssertEqual(values["detached"] as? Bool, true)
     }
+
+    @MainActor
+    func testCompatibilityUserScriptAppliesToSameOriginIframes() async throws {
+        let userScript = WebKitCompatibility.makeUserScript()
+        XCTAssertFalse(userScript.isForMainFrameOnly)
+
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.addUserScript(userScript)
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
+        webView.loadHTMLString(
+            "<!doctype html><iframe id=\"realm\" srcdoc=\"<!doctype html><title>iframe</title>\"></iframe>",
+            baseURL: URL(string: "http://127.0.0.1:3080/")
+        )
+        for _ in 0..<500 {
+            if !webView.isLoading { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertFalse(webView.isLoading)
+
+        let result: Any = try await withCheckedThrowingContinuation { continuation in
+            webView.callAsyncJavaScript(
+                """
+                const iframe = document.getElementById('realm');
+                const win = iframe.contentWindow;
+                return {
+                  promiseWithResolvers: typeof win.Promise.withResolvers === 'function',
+                  urlCanParse: typeof win.URL.canParse === 'function',
+                  abortSignalAny: typeof win.AbortSignal.any === 'function',
+                  toWellFormed: typeof win.String.prototype.toWellFormed === 'function'
+                };
+                """,
+                arguments: [:],
+                in: nil,
+                in: .page
+            ) { continuation.resume(with: $0) }
+        }
+        let values = try XCTUnwrap(result as? [String: Any])
+        XCTAssertEqual(values["promiseWithResolvers"] as? Bool, true)
+        XCTAssertEqual(values["urlCanParse"] as? Bool, true)
+        XCTAssertEqual(values["abortSignalAny"] as? Bool, true)
+        XCTAssertEqual(values["toWellFormed"] as? Bool, true)
+    }
 }

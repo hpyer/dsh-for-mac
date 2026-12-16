@@ -51,13 +51,7 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
             WeakScriptMessageHandler(owner: self),
             name: Self.taskNotificationBridgeHandlerName
         )
-        contentController.addUserScript(
-            WKUserScript(
-                source: WebKitCompatibility.script,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
-            )
-        )
+        contentController.addUserScript(WebKitCompatibility.makeUserScript())
         WebKitAnchorPositioning.configure(contentController)
         contentController.addUserScript(
             WKUserScript(

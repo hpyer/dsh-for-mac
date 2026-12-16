@@ -1,6 +1,16 @@
 import Foundation
+import WebKit
 
 enum WebKitCompatibility {
+    /// Injects standard/legacy WebKit polyfills into both the main frame and
+    /// same-origin iframes (used by DSH 0.3.0's script-realm iframe isolation).
+    static func makeUserScript() -> WKUserScript {
+        WKUserScript(
+            source: script,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        )
+    }
     /// DSH 0.2.0-rc.2 puts the conversation's percentage-height root behind
     /// display:contents slot anchors. Size it as a flex item instead so WebKit
     /// does not depend on percentage-height resolution through those anchors.
