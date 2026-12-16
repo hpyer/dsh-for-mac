@@ -78,4 +78,32 @@ final class WebViewNavigationPolicyTests: XCTestCase {
             )
         )
     }
+
+    func testOnlyGrantsMicrophoneCaptureToLocalDSHOrigin() {
+        XCTAssertTrue(
+            WebViewNavigationPolicy.shouldGrantMicrophonePermission(
+                protocol: "http", host: "127.0.0.1", port: port, expectedPort: port, isMicrophoneOnly: true
+            )
+        )
+        XCTAssertFalse(
+            WebViewNavigationPolicy.shouldGrantMicrophonePermission(
+                protocol: "http", host: "127.0.0.1", port: port, expectedPort: port, isMicrophoneOnly: false
+            )
+        )
+        XCTAssertFalse(
+            WebViewNavigationPolicy.shouldGrantMicrophonePermission(
+                protocol: "http", host: "127.0.0.1", port: 3081, expectedPort: port, isMicrophoneOnly: true
+            )
+        )
+        XCTAssertFalse(
+            WebViewNavigationPolicy.shouldGrantMicrophonePermission(
+                protocol: "http", host: "localhost", port: port, expectedPort: port, isMicrophoneOnly: true
+            )
+        )
+        XCTAssertFalse(
+            WebViewNavigationPolicy.shouldGrantMicrophonePermission(
+                protocol: "https", host: "127.0.0.1", port: port, expectedPort: port, isMicrophoneOnly: true
+            )
+        )
+    }
 }

@@ -32,6 +32,21 @@ enum WebViewNavigationPolicy {
         url.scheme == "http" && url.host == "127.0.0.1" && url.port == port
     }
 
+    /// Grants WebKit microphone capture only to the configured local DSH
+    /// origin for voice input; camera capture and all other origins are denied.
+    static func shouldGrantMicrophonePermission(
+        protocol scheme: String,
+        host: String,
+        port: Int,
+        expectedPort: Int,
+        isMicrophoneOnly: Bool
+    ) -> Bool {
+        isMicrophoneOnly
+            && scheme.lowercased() == "http"
+            && host == "127.0.0.1"
+            && port == expectedPort
+    }
+
     /// Classifies a navigation the main WebView or a popup asked for.
     static func destination(for url: URL, port: Int) -> Destination {
         if isLocalDSHURL(url, port: port) { return .localDSH }

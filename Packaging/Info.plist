@@ -26,6 +26,8 @@
     <string>11.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>DshForMac 需要访问麦克风以支持 DeepSeek Harness 的语音输入功能。</string>
     <key>SUFeedURL</key>
     <string>https://github.com/hpyer/dsh-for-mac/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>

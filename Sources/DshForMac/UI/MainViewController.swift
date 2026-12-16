@@ -1478,6 +1478,24 @@ final class MainViewController: NSViewController, WKNavigationDelegate, WKUIDele
         }
         return nil
     }
+
+    @available(macOS 12.0, *)
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping (WKPermissionDecision) -> Void
+    ) {
+        let shouldGrant = WebViewNavigationPolicy.shouldGrantMicrophonePermission(
+            protocol: origin.protocol,
+            host: origin.host,
+            port: origin.port,
+            expectedPort: AppSettings.shared.port,
+            isMicrophoneOnly: type == .microphone
+        )
+        decisionHandler(shouldGrant ? .grant : .deny)
+    }
 }
 
 private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
