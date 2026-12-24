@@ -9,7 +9,7 @@ import { zstdCompressSync, zstdDecompressSync, constants } from 'node:zlib';
 
 const MAX_FILE = 64 * 1024 * 1024;
 const MAX_TEXT = 256 * 1024 * 1024;
-const JOB_TYPES = new Set(['job/registered', 'job/settled']);
+const REPAIRABLE_TYPES = new Set(['job/registered', 'job/settled', 'environment/change']);
 const fail = code => { throw Object.assign(new Error(code), { repairCode: code }); };
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -116,10 +116,10 @@ export function convert(bytes, sessionId, target) {
   for (let index = 1; index < rows.length; index++) {
     const row = rows[index];
     if (!isObject(row) || typeof row.type !== 'string') fail('invalidLog');
-    if (!JOB_TYPES.has(row.type) || target.known.has(row.type) || row.ignorable === true) continue;
-    // These lifecycle records carry no messages/surface operations. Keep all fields,
-    // sequence numbers and payloads; only opt this audited pair into omission by
-    // a target reader that does not already understand them.
+    if (!REPAIRABLE_TYPES.has(row.type) || target.known.has(row.type) || row.ignorable === true) continue;
+    // These lifecycle/metadata records carry no messages/surface operations.
+    // Keep all fields, sequence numbers and payloads; only opt this audited set
+    // into omission by a target reader that does not already understand them.
     if (!Number.isSafeInteger(row.seq) || !isObject(row.data) ||
         row.surfaceOp !== undefined || row.sourceEventSeqs !== undefined ||
         Object.hasOwn(row, 'ignorable')) fail('invalidLog');

@@ -13,6 +13,7 @@ const header = { type: 'session', version: 4, id: 'session-fixture', createdAt: 
 const job = { type: 'job/registered', seq: 0, time: 1,
   data: { id: 'job-fixture', kind: 'bash', label: 'fixture', startedAt: 1 } };
 const settled = { ...job, type: 'job/settled', seq: 1, data: { ...job.data, status: 'completed', settledAt: 2 } };
+const envChange = { type: 'environment/change', seq: 2, time: 3, data: { id: 'env-fixture' } };
 const original = encode([header, job, settled]);
 const runtimeDirectory = process.env.DSH_REPAIR_TEST_RUNTIME;
 const integration = { skip: runtimeDirectory ? false : 'Set DSH_REPAIR_TEST_RUNTIME to an installed 0.2.0-rc.2 runtime' };
@@ -177,30 +178,56 @@ if (versionsRoot) {
     const directory = path.join(versionsRoot, version);
     test(`installed ${version}: use actual vocabulary, back up and restore without a release allowlist`, async () => {
       const reader = await loadTarget(directory, version);
+      const events = [job, settled, envChange];
+      const payload = encode([header, ...events]);
       await fixture(async request => {
-        const unknownJobs = [job, settled].filter(event => !reader.known.has(event.type)).length;
-        if (!unknownJobs) {
+        await fs.writeFile(request.file, payload);
+        const unknownEvents = events.filter(event => !reader.known.has(event.type)).length;
+        if (!unknownEvents) {
           await assert.rejects(run(request), code('nothingToRepair'));
-          assert.deepEqual(await fs.readFile(request.file), original);
+          assert.deepEqual(await fs.readFile(request.file), payload);
           await assert.rejects(fs.access(request.backupRoot));
           return;
         }
         const plan = await run(request);
-        assert.equal(plan.changed, unknownJobs);
+        assert.equal(plan.changed, unknownEvents);
         const result = await run({ ...request, action: 'repair', digest: plan.digest });
         const manifest = JSON.parse(await fs.readFile(result.manifest, 'utf8'));
         assert.equal(manifest.version, version);
-        assert.deepEqual(await fs.readFile(path.join(request.backupRoot, manifest.backup)), original);
+        assert.deepEqual(await fs.readFile(path.join(request.backupRoot, manifest.backup)), payload);
         const [first, ...rows] = decodeFrames(await fs.readFile(request.file)).trimEnd().split('\n').map(JSON.parse);
         const restore = reader.catalog.createRestore(first, { recovery: 'strict', validation: 'current' });
         rows.forEach(row => restore.decodeRow(row));
-        assert.equal(restore.finish().events.length, 2);
+        assert.equal(restore.finish().events.length, events.length);
         await run({ ...request, action: 'restore', manifest: result.manifest });
-        assert.deepEqual(await fs.readFile(request.file), original);
+        assert.deepEqual(await fs.readFile(request.file), payload);
       }, { runtimeDirectory: directory, version });
     });
   }
 }
+
+test('marks unknown environment/change events ignorable while preserving payloads and skipping known ones', () => {
+  const makeTarget = known => ({
+    known: new Set(known),
+    catalog: {
+      createRestore() {
+        const events = [];
+        return { decodeRow(row) { events.push(row); }, finish() { return { events }; } };
+      }
+    }
+  });
+  const olderTarget = makeTarget(['job/registered', 'job/settled']);
+  const bytes = encode([header, job, settled, envChange]);
+  const result = convert(bytes, header.id, olderTarget);
+  assert.equal(result.changed, 1);
+  assert.equal(result.eventCount, 3);
+  const rows = decodeFrames(result.output).trimEnd().split('\n').map(JSON.parse);
+  assert.deepEqual(rows, [header, job, settled, { ...envChange, ignorable: true }]);
+
+  const newerTarget = makeTarget(['job/registered', 'job/settled', 'environment/change']);
+  assert.throws(() => convert(bytes, header.id, newerTarget), code('nothingToRepair'));
+  assert.throws(() => convert(encode([header, { ...envChange, seq: 0, surfaceOp: 'append' }]), header.id, olderTarget), code('invalidLog'));
+});
 
 test('reader capability checks reject other formats and missing strict restoration APIs', async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-repair-reader-')));
