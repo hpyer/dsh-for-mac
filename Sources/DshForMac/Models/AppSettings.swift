@@ -1,7 +1,7 @@
 import Foundation
 
 enum AppMetadata {
-    static let version = "0.5.1"
+    static let version = "0.5.2"
     /// Bump only when a release intentionally stops supporting older DSH runtimes.
     static let minimumSupportedDSHVersion = "0.2.1-rc.1"
 }

@@ -2,6 +2,15 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式。
 
+## [0.5.2] - 2026-12-24
+
+- 最低兼容 DSH 版本：`0.2.1-rc.1`。
+
+### 修复
+
+- 适配 DSH 0.4.0-alpha.1（Cordis 4.2.2）子服务命名规范变更：`dsh-task-notifications` 插件优先通过 `ctx.get('uiSession:sessionStatus')` 读取会话状态服务，并向后兼容旧版 `uiSession.sessionStatus` 及 `pendingInteractions`。
+- 扩展会话格式修复器（`session-repair.mjs`），支持将 DSH 0.4.0 新增的 `environment/change` 事件标记为可忽略，便于在回滚到旧版 DSH 时正常打开会话。
+
 ## [0.5.1] - 2026-12-17
 
 - 最低兼容 DSH 版本：`0.2.1-rc.1`。
