@@ -16,16 +16,21 @@ window.__ModuleLoader__.load({
     }
 
     // DSH >= 0.2.3-alpha.1 moved the unified status out of the uiSession
-    // service into its own `uiSession.sessionStatus` service. Cordis resolves
-    // that dotted name on access and throws `cannot get property
-    // "uiSession.sessionStatus" without inject` when the plugin did not inject
-    // it, so read it through ctx.get instead: that needs no injection and
-    // returns undefined on releases without the service. Older releases keep
-    // the status as a plain uiSession property, and the oldest expose only
-    // pendingInteractions.
+    // service into its own sub-service (`uiSession.sessionStatus`, renamed to
+    // `uiSession:sessionStatus` in DSH 0.4.0-alpha.1 / Cordis 4.2.2). Cordis
+    // resolves that name on access and throws `cannot get property ... without
+    // inject` when the plugin did not inject it, so read it through ctx.get
+    // instead: that needs no injection and returns undefined on releases
+    // without the service. Try the colon name first, then the legacy dotted
+    // name; older releases keep the status as a plain uiSession property, and
+    // the oldest expose only pendingInteractions.
     function statusSource(ctx) {
-      const service = typeof ctx.get === 'function' ? ctx.get('uiSession.sessionStatus') : undefined
-      if (service && typeof service.getSnapshot === 'function') return service
+      if (typeof ctx.get === 'function') {
+        for (const name of ['uiSession:sessionStatus', 'uiSession.sessionStatus']) {
+          const service = ctx.get(name)
+          if (service && typeof service.getSnapshot === 'function') return service
+        }
+      }
       try {
         const legacy = ctx.uiSession?.sessionStatus
         return legacy && typeof legacy.getSnapshot === 'function' ? legacy : undefined

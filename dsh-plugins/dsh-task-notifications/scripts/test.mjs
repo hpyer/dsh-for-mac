@@ -18,13 +18,15 @@ function store(initial) {
 // DSH releases expose the session status differently:
 // - pending: 0.1.5-rc.3, only uiSession.pendingInteractions
 // - property: 0.1.6-alpha.2 .. 0.2.2, uiSession.sessionStatus is a plain property
-// - service: 0.2.3-alpha.1+, uiSession.sessionStatus is a separate service that
-//   throws `cannot get property "uiSession.sessionStatus" without inject` when
+// - service: 0.2.3-alpha.1 .. 0.3.x, uiSession.sessionStatus is a separate service
+//   that throws `cannot get property "uiSession.sessionStatus" without inject` when
 //   read as a property without injection.
+// - service-colon: 0.4.0-alpha.1+, the Cordis sub-service name uses `:`
+//   (`uiSession:sessionStatus`).
 // - service-inactive: the service is declared but not active yet, so both the
 //   service and the property are unreadable; pendingInteractions must carry it.
 async function scenario(mode) {
-  const usesStatus = mode === 'property' || mode === 'service'
+  const usesStatus = mode === 'property' || mode === 'service' || mode === 'service-colon'
   const messages = []
   const opened = []
   let plugin
@@ -51,9 +53,10 @@ async function scenario(mode) {
   const uiSession = {}
   if (mode === 'pending' || mode === 'service-inactive') uiSession.pendingInteractions = pending
   if (mode === 'property') uiSession.sessionStatus = status
-  if (mode === 'service' || mode === 'service-inactive') {
+  if (mode === 'service' || mode === 'service-colon' || mode === 'service-inactive') {
+    const serviceName = mode === 'service-colon' ? 'uiSession:sessionStatus' : 'uiSession.sessionStatus'
     Object.defineProperty(uiSession, 'sessionStatus', {
-      get() { throw new Error('cannot get property "uiSession.sessionStatus" without inject') }
+      get() { throw new Error(`cannot get property "${serviceName}" without inject`) }
     })
   }
   const ctx = {
@@ -61,8 +64,9 @@ async function scenario(mode) {
     uiSession,
     uiWorkspace: { openSession(id) { opened.push(id) } }
   }
-  if (mode === 'service' || mode === 'service-inactive') {
-    ctx.get = (name) => name === 'uiSession.sessionStatus' && mode === 'service' ? status : undefined
+  if (mode === 'service' || mode === 'service-colon' || mode === 'service-inactive') {
+    const expectedName = mode === 'service-colon' ? 'uiSession:sessionStatus' : 'uiSession.sessionStatus'
+    ctx.get = (name) => name === expectedName && mode !== 'service-inactive' ? status : undefined
   }
 
   const setRunning = (running) => {
@@ -127,6 +131,7 @@ async function scenario(mode) {
 
 await scenario('pending') // DSH 0.1.5-rc.3
 await scenario('property') // DSH 0.1.6-alpha.2 .. 0.2.2
-await scenario('service') // DSH 0.2.3-alpha.2
-await scenario('service-inactive') // 0.2.3 service declared but not readable yet
+await scenario('service') // DSH 0.2.3-alpha.2 .. 0.3.x
+await scenario('service-colon') // DSH 0.4.0-alpha.1+
+await scenario('service-inactive') // 0.2.3+ service declared but not readable yet
 console.log('Notification bridge compatibility checks passed')
